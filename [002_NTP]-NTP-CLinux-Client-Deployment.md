@@ -1,5 +1,3 @@
-# [002_NTP] Ubuntu client deployment (Linux)
-
 | | |
 |---|---|
 | Hôte | `ntp-cli-lin` |
