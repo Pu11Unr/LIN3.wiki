@@ -104,9 +104,9 @@ Pourquoi cette commande ?
 > Dans cette sub-issue, on essaye de vérifier d'où viennent les sources de temps. Si elles viennent bien de la même région/même pays que le seveur.
 
 Que veut dire l'output de cette commande ? Et est-ce qu'elle répond à notre sub-issue ?
-> Le **==pool==** est une directive ntpsec (outil sélectionné pour l'installation du serveur NTP) qui déclare un pool NTP. Les lignes **==0-3.debian.pool.ntp.org==** sont les 4 serveurs du pool NTP officiel de la distribution Debian, les préfixes résout vers un ensemble de serveurs afin d'éviter que les quatre lignes pointent vers la même machine. Et le **==iburst==** est une option qui permet d'envoyer une rafale de 8 paquets au démarrage, ce qui permet d'accélérer la synchronisation
+> Le **pool** est une directive ntpsec (outil sélectionné pour l'installation du serveur NTP) qui déclare un pool NTP. Les lignes **0-3.debian.pool.ntp.org** sont les 4 serveurs du pool NTP officiel de la distribution Debian, les préfixes résout vers un ensemble de serveurs afin d'éviter que les quatre lignes pointent vers la même machine. Et le **iburst** est une option qui permet d'envoyer une rafale de 8 paquets au démarrage, ce qui permet d'accélérer la synchronisation
 
-> ==On peut voir que les sources retournées dans l'output ne sont pas choisies par pertinence géographique mais simplement par défaut.==
+> On peut voir que les sources retournées dans l'output ne sont pas choisies par pertinence géographique mais simplement par défaut.
 #### Remove unused or default NTP sources.
 
 Modifier la source
@@ -134,7 +134,7 @@ sudo systemctl restart ntpsec
 3. Vérifier la source
 ```powershell
 #Input
-ntpq -p
+ntpq -p #le -p est pour peers. Cela permet d'afficher la liste des serveurs qui communiquent avec la machine
 ```
 ```powershell
 #Output
@@ -145,7 +145,7 @@ ntpq -p
 +ntp13.metas.ch                          .PZF.            1 u   28   64    1   7.9467  -0.3391  11.1793
 ```
 Que nous montre cette commande ? (en se concentrant sur notre source de synchronisation avec * . Les deux autres servent de secours si la principale tombe)
-> Le **==remote==** indique le nom de la source. Le **==st==** correspond au stratum (1 donc extrêmement proche de l'horloge de référence) . Le **==when==** montre le nombre de secondes écoulées depuis la dernière réponse. Le **==delay==** c'est l'aller-retour calculé en milliseconde. L'**==offset==** montre le décalage entre la source et l'horloge, plus elle est petite mieux c'est. Le **==reach==** est un indiquant qu'une seule requête a fonctionné. Après vérification, la valeur est montée à 377
+> Le **remote** indique le nom de la source. Le **st** correspond au stratum (1 donc extrêmement proche de l'horloge de référence) . Le **when** montre le nombre de secondes écoulées depuis la dernière réponse. Le **delay** c'est l'aller-retour calculé en milliseconde. L'**offset** montre le décalage entre la source et l'horloge, plus elle est petite mieux c'est. Le **reach** est un indiquant qu'une seule requête a fonctionné. Après vérification, la valeur est montée à 377
 
 ```powershell
 userntp@NTP-SRV-LIN:~$ ntpq -p
@@ -160,7 +160,7 @@ userntp@NTP-SRV-LIN:~$
 Le stratum nous permet de voir la précision par rapport à l'horloge de référence. L'exigence est à `stratum=2`
 ```powershell
 #Input
-ntpq -c rv
+ntpq -c rv # le - exécute la commande rv (readvar=lire les variables), donc l'état du NTP
 ```
 ```powershell
 #Output
@@ -180,7 +180,7 @@ server ntp11.metas.ch iburst
 server ntp12.metas.ch iburst
 server ntp13.metas.ch iburst
 ```
-> Le **==serveur==** ici déclare qu'il s'agit bien d'une source primaire unique, ce qui montre le contraire de **==pool==**. **==Grep==** permet de voir uniquement les lignes actives
+> Le **serveur** ici déclare qu'il s'agit bien d'une source primaire unique, ce qui montre le contraire de **pool**. **Grep** permet de voir uniquement les lignes actives
 
 
 # [001_NTP] NTP Synchronization Verification
