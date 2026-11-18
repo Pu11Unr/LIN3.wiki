@@ -128,6 +128,61 @@ Poll Interval: 10 (1024s)
 
 Le client Linux possède désormais deux sources NTP. Windows est synchronisé avec le serveur principal.
 
-#### Failover test
+#### Configure an external backup NTP source on Windows.
 
-À réaliser.
+**Input**
+```cmd
+w32tm /config /manualpeerlist:"10.229.38.101,0x8 ch.pool.ntp.org,0xA" /syncfromflags:manual /update
+```
+
+**Output**
+```text
+The command completed successfully.
+```
+
+L'option `0xA` permet d'utiliser le pool NTP suisse uniquement comme source de secours.
+
+**Input**
+```cmd
+net stop w32time
+net start w32time
+w32tm /resync /rediscover
+```
+
+**Output**
+```text
+The Windows Time service was stopped successfully.
+The Windows Time service was started successfully.
+Sending resync command to local computer
+The command completed successfully.
+```
+
+#### Verify primary and secondary NTP sources.
+
+**Input**
+```cmd
+w32tm /query /peers
+```
+
+**Output**
+```text
+#Peers: 2
+
+Peer: 10.229.38.101,0x8
+State: Active
+Time Remaining: 1020.2296916s
+Mode: 3 (Client)
+Stratum: 2 (secondary reference - syncd by (S)NTP)
+PeerPoll Interval: 17 (out of valid range)
+HostPoll Interval: 10 (1024s)
+
+Peer: ch.pool.ntp.org,0xA
+State: Active
+Time Remaining: 1020.2539416s
+Mode: 3 (Client)
+Stratum: 2 (secondary reference - syncd by (S)NTP)
+PeerPoll Interval: 17 (out of valid range)
+HostPoll Interval: 10 (1024s)
+```
+
+Les deux sources NTP sont configurées et détectées comme actives.
