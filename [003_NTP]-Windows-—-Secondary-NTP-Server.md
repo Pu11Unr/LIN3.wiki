@@ -271,4 +271,160 @@ SpecialPollInterval: 16384 (Local)
 
 **Input**
 ```cmd
-reg add "
+reg add "HKLM\SYSTEM\CurrentControlSet\Services\W32Time\Config" /v MinPollInterval /t REG_DWORD /d 6 /f
+reg add "HKLM\SYSTEM\CurrentControlSet\Services\W32Time\Config" /v MaxPollInterval /t REG_DWORD /d 6 /f
+```
+
+**Input**
+```cmd
+w32tm /config /update
+net stop w32time
+net start w32time
+w32tm /resync /rediscover
+```
+
+**Input**
+```cmd
+w32tm /query /status
+```
+
+**Output (extrait)**
+```text
+Root Dispersion: 7.8685305s
+Source: 10.229.38.101,0x8
+Poll Interval: 6 (64s)
+```
+
+L'intervalle de synchronisation passe de 1024 secondes à 64 secondes. La dispersion reste cependant trop élevée.
+
+#### Verify the time offset between Windows and the primary NTP server.
+
+**Input**
+```cmd
+w32tm /stripchart /computer:10.229.38.101 /dataonly /samples:10
+```
+
+**Output (extrait)**
+```text
+14:24:09, -00.1034986s
+14:24:11, -00.1027253s
+14:24:13, -00.1026126s
+14:24:15, -00.1025061s
+```
+
+Le décalage horaire entre les deux machines est d'environ 103 millisecondes.
+
+#### Optimize Windows clock adjustment.
+
+**Input**
+```cmd
+w32tm /query /configuration | findstr /I "HoldPeriod PhaseCorrectRate FrequencyCorrectRate UpdateInterval"
+```
+
+**Output**
+```text
+FrequencyCorrectRate: 4 (Local)
+HoldPeriod: 5 (Local)
+PhaseCorrectRate: 1 (Local)
+UpdateInterval: 360000 (Local)
+```
+
+**Input**
+```cmd
+reg add "HKLM\SYSTEM\CurrentControlSet\Services\W32Time\Config" /v UpdateInterval /t REG_DWORD /d 100 /f
+```
+
+**Input**
+```cmd
+w32tm /config /update
+net stop w32time
+net start w32time
+w32tm /resync /rediscover
+```
+
+#### Verify Windows synchronization after stabilization.
+
+**Input**
+```cmd
+w32tm /query /status /verbose
+```
+
+**Output**
+```text
+Leap Indicator: 0(no warning)
+Stratum: 3 (secondary reference - syncd by (S)NTP)
+Precision: -23 (119.209ns per tick)
+Root Delay: 0.0093667s
+Root Dispersion: 0.0175058s
+ReferenceId: 0x0AE52665 (source IP:  10.229.38.101)
+Last Successful Sync Time: 18.11.2026 14:30:33
+Source: 10.229.38.101,0x8
+Poll Interval: 6 (64s)
+
+Phase Offset: -0.0000002s
+ClockRate: 0.0156249s
+State Machine: 2 (Sync)
+Time Source Flags: 0 (None)
+Server Role: 0 (None)
+Last Sync Error: 0 (The command completed successfully.)
+Time since Last Good Sync Time: 59.2413122s
+```
+
+Après plusieurs cycles de synchronisation, la dispersion de Windows passe de 7,89 secondes à 17,5 millisecondes. Le service Windows Time passe également de l'état Hold à Sync.
+
+La limite de 5 secondes du client Linux n'a pas été modifiée.
+
+#### Validate Linux synchronization with the secondary NTP server.
+
+**Input**
+```bash
+sudo systemctl restart systemd-timesyncd
+sudo journalctl -u systemd-timesyncd -f
+```
+
+**Output (extrait)**
+```text
+Nov 18 13:32:17 ntp-cli-lin systemd-timesyncd[8239]: Contacted time server 10.229.38.103:123 (10.229.38.103).
+Nov 18 13:32:17 ntp-cli-lin systemd-timesyncd[8239]: Initial clock synchronization to Wed 2026-11-18 13:32:17.453339 UTC.
+```
+
+#### Verify the secondary NTP server synchronization status.
+
+**Input**
+```bash
+timedatectl timesync-status
+```
+
+**Output**
+```text
+Server: 10.229.38.103 (10.229.38.103)
+Poll interval: 1min 4s (min: 32s; max 34min 8s)
+Leap: normal
+Version: 3
+Stratum: 3
+Reference: AE52665
+Precision: 1us (-23)
+Root distance: 22.666ms (max: 5s)
+Offset: +11.728ms
+Delay: 9.581ms
+Jitter: 0
+ Packet count: 1
+Frequency: +78.719ppm
+```
+
+Le client Linux se synchronise correctement avec le serveur secondaire Windows lorsque son accès au serveur principal est bloqué. La distance NTP de 22,666 millisecondes respecte la limite de 5 secondes.
+
+#### Test results
+
+| Test | Result |
+| --- | --- |
+| Windows synchronization with the primary NTP server | Passed |
+| External backup NTP source configuration | Passed |
+| Windows NTP server availability | Passed |
+| UDP port 123 accessibility | Passed |
+| Linux synchronization with Windows | Passed |
+| NTP root distance below 5 seconds | Passed |
+| Simulated primary server unavailability for the Linux client | Passed |
+
+Le rôle de serveur NTP secondaire de Windows est validé. Le test de basculement complet de l'infrastructure sera réalisé séparément.
+
