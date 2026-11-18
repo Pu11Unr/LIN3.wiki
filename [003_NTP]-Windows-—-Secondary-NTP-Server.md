@@ -45,3 +45,89 @@ AllowNonstandardModeCombinations: 1 (Local)
 ```
 
 Le service NTP est maintenant configuré en tant que client et serveur. Windows conserve le serveur Linux `10.229.38.101` comme source principale.
+
+#### Verify that the Windows NTP server is listening on UDP port 123.
+
+**Input**
+```cmd
+netstat -ano -p UDP | findstr ":123"
+```
+
+**Output**
+```text
+UDP    0.0.0.0:123    *:*    8152
+```
+
+#### Verify the firewall configuration.
+
+**Input**
+```cmd
+netsh advfirewall firewall show rule name="LIN3 - NTP Server"
+```
+
+**Output (extrait)**
+```text
+Rule Name: LIN3 - NTP Server
+Enabled:   Yes
+Direction: In
+RemoteIP:  LocalSubnet
+Protocol:  UDP
+LocalPort: 123
+Action:    Allow
+```
+
+#### Configure the secondary NTP server on the Linux client.
+
+**Input**
+```bash
+printf '[Time]\nNTP=\nNTP=10.229.38.101 10.229.38.103\nFallbackNTP=\n' | sudo tee /etc/systemd/timesyncd.conf.d/ntp.conf
+sudo systemctl restart systemd-timesyncd
+```
+
+**Input**
+```bash
+timedatectl show-timesync -p SystemNTPServers -p ServerAddress
+```
+
+**Output**
+```text
+SystemNTPServers=10.229.38.101 10.229.38.103
+ServerAddress=10.229.38.101
+```
+
+#### Verify Windows synchronization with the primary NTP server.
+
+**Input**
+```cmd
+w32tm /resync /rediscover
+```
+
+**Output**
+```text
+Sending resync command to local computer
+The command completed successfully.
+```
+
+**Input**
+```cmd
+w32tm /query /status
+```
+
+**Output**
+```text
+Leap Indicator: 0(no warning)
+Stratum: 3 (secondary reference - syncd by (S)NTP)
+Precision: -23 (119.209ns per tick)
+Root Delay: 0.0205107s
+Root Dispersion: 8.0678219s
+ReferenceId: 0x0AE52665 (source IP: 10.229.38.101)
+Last Successful Sync Time: 18.11.2026 13:55:28
+Source: 10.229.38.101,0x8
+Poll Interval: 10 (1024s)
+```
+
+Le client Linux possède désormais deux sources NTP. Windows est synchronisé avec le serveur principal.
+
+#### Failover test
+
+À réaliser.
