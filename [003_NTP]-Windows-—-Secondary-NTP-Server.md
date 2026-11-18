@@ -44,7 +44,7 @@ InputProvider: 0 (Local)
 AllowNonstandardModeCombinations: 1 (Local)
 ```
 
-Le service NTP est maintenant configuré en tant que client et serveur. Windows conserve le serveur Linux `10.229.38.101` comme source principale.
+Le service Windows Time est configuré en tant que client et serveur NTP.
 
 #### Verify that the Windows NTP server is listening on UDP port 123.
 
@@ -76,57 +76,7 @@ LocalPort: 123
 Action:    Allow
 ```
 
-#### Configure the secondary NTP server on the Linux client.
-
-**Input**
-```bash
-printf '[Time]\nNTP=\nNTP=10.229.38.101 10.229.38.103\nFallbackNTP=\n' | sudo tee /etc/systemd/timesyncd.conf.d/ntp.conf
-sudo systemctl restart systemd-timesyncd
-```
-
-**Input**
-```bash
-timedatectl show-timesync -p SystemNTPServers -p ServerAddress
-```
-
-**Output**
-```text
-SystemNTPServers=10.229.38.101 10.229.38.103
-ServerAddress=10.229.38.101
-```
-
-#### Verify Windows synchronization with the primary NTP server.
-
-**Input**
-```cmd
-w32tm /resync /rediscover
-```
-
-**Output**
-```text
-Sending resync command to local computer
-The command completed successfully.
-```
-
-**Input**
-```cmd
-w32tm /query /status
-```
-
-**Output**
-```text
-Leap Indicator: 0(no warning)
-Stratum: 3 (secondary reference - syncd by (S)NTP)
-Precision: -23 (119.209ns per tick)
-Root Delay: 0.0205107s
-Root Dispersion: 8.0678219s
-ReferenceId: 0x0AE52665 (source IP: 10.229.38.101)
-Last Successful Sync Time: 18.11.2026 13:55:28
-Source: 10.229.38.101,0x8
-Poll Interval: 10 (1024s)
-```
-
-Le client Linux possède désormais deux sources NTP. Windows est synchronisé avec le serveur principal.
+Le service NTP est accessible sur le port UDP 123 depuis le sous-réseau local.
 
 #### Configure an external backup NTP source on Windows.
 
@@ -140,21 +90,15 @@ w32tm /config /manualpeerlist:"10.229.38.101,0x8 ch.pool.ntp.org,0xA" /syncfromf
 The command completed successfully.
 ```
 
-L'option `0xA` permet d'utiliser le pool NTP suisse uniquement comme source de secours.
+Le serveur Linux `10.229.38.101` est utilisé comme source principale. Le pool NTP suisse `ch.pool.ntp.org` est configuré comme source de secours avec l'option `0xA`.
+
+#### Apply the NTP configuration.
 
 **Input**
 ```cmd
 net stop w32time
 net start w32time
 w32tm /resync /rediscover
-```
-
-**Output**
-```text
-The Windows Time service was stopped successfully.
-The Windows Time service was started successfully.
-Sending resync command to local computer
-The command completed successfully.
 ```
 
 #### Verify primary and secondary NTP sources.
@@ -187,87 +131,7 @@ HostPoll Interval: 10 (1024s)
 
 Les deux sources NTP sont configurées et détectées comme actives.
 
-#### Verify the primary NTP source on Windows.
-
-**Input**
-```cmd
-w32tm /query /source
-w32tm /query /status
-```
-
-**Output**
-```text
-10.229.38.101,0x8
-
-Leap Indicator: 0(no warning)
-Stratum: 3 (secondary reference - syncd by (S)NTP)
-Precision: -23 (119.209ns per tick)
-Root Delay: 0.0098307s
-Root Dispersion: 7.8927535s
-ReferenceId: 0x0AE52665 (source IP: 10.229.38.101)
-Last Successful Sync Time: 18.11.2026 14:09:44
-Source: 10.229.38.101,0x8
-Poll Interval: 10 (1024s)
-```
-
-Windows utilise toujours le serveur Linux principal malgré l'ajout d'une source externe de secours.
-
-#### Simulate primary NTP server unavailability on the Linux client.
-
-**Input**
-```bash
-sudo apt install -y iptables
-```
-
-**Input**
-```bash
-sudo iptables -I OUTPUT -d 10.229.38.101 -p udp --dport 123 -j DROP
-sudo systemctl restart systemd-timesyncd
-```
-
-Cette règle temporaire permet de simuler une panne du serveur principal uniquement pour le client Linux, sans interrompre les autres machines.
-
-**Input**
-```bash
-sudo journalctl -u systemd-timesyncd -f
-```
-
-**Output (extrait)**
-```text
-Server has too large root distance. Disconnecting.
-Server has too large root distance. Disconnecting.
-```
-
-**Input**
-```bash
-timedatectl timesync-status
-```
-
-**Output**
-```text
-Server: 10.229.38.103 (10.229.38.103)
-Poll interval: 4min 16s (min: 32s; max 34min 8s)
-Packet count: 0
-```
-
-Le client Linux sélectionne le serveur Windows, mais refuse ses réponses NTP en raison d'une dispersion supérieure à la limite de 5 secondes.
-
-#### Verify Windows Time synchronization settings.
-
-**Input**
-```cmd
-w32tm /query /configuration | findstr /I "PollInterval LocalClockDispersion"
-```
-
-**Output**
-```text
-MinPollInterval: 10 (Local)
-MaxPollInterval: 15 (Local)
-LocalClockDispersion: 10 (Local)
-SpecialPollInterval: 16384 (Local)
-```
-
-#### Optimize Windows NTP polling intervals.
+#### Configure Windows NTP polling intervals.
 
 **Input**
 ```cmd
@@ -275,65 +139,17 @@ reg add "HKLM\SYSTEM\CurrentControlSet\Services\W32Time\Config" /v MinPollInterv
 reg add "HKLM\SYSTEM\CurrentControlSet\Services\W32Time\Config" /v MaxPollInterval /t REG_DWORD /d 6 /f
 ```
 
-**Input**
-```cmd
-w32tm /config /update
-net stop w32time
-net start w32time
-w32tm /resync /rediscover
-```
+L'intervalle de synchronisation NTP est fixé à 64 secondes.
 
-**Input**
-```cmd
-w32tm /query /status
-```
-
-**Output (extrait)**
-```text
-Root Dispersion: 7.8685305s
-Source: 10.229.38.101,0x8
-Poll Interval: 6 (64s)
-```
-
-L'intervalle de synchronisation passe de 1024 secondes à 64 secondes. La dispersion reste cependant trop élevée.
-
-#### Verify the time offset between Windows and the primary NTP server.
-
-**Input**
-```cmd
-w32tm /stripchart /computer:10.229.38.101 /dataonly /samples:10
-```
-
-**Output (extrait)**
-```text
-14:24:09, -00.1034986s
-14:24:11, -00.1027253s
-14:24:13, -00.1026126s
-14:24:15, -00.1025061s
-```
-
-Le décalage horaire entre les deux machines est d'environ 103 millisecondes.
-
-#### Optimize Windows clock adjustment.
-
-**Input**
-```cmd
-w32tm /query /configuration | findstr /I "HoldPeriod PhaseCorrectRate FrequencyCorrectRate UpdateInterval"
-```
-
-**Output**
-```text
-FrequencyCorrectRate: 4 (Local)
-HoldPeriod: 5 (Local)
-PhaseCorrectRate: 1 (Local)
-UpdateInterval: 360000 (Local)
-```
+#### Configure Windows clock adjustment.
 
 **Input**
 ```cmd
 reg add "HKLM\SYSTEM\CurrentControlSet\Services\W32Time\Config" /v UpdateInterval /t REG_DWORD /d 100 /f
 ```
 
+#### Apply the Windows Time configuration.
+
 **Input**
 ```cmd
 w32tm /config /update
@@ -342,7 +158,7 @@ net start w32time
 w32tm /resync /rediscover
 ```
 
-#### Verify Windows synchronization after stabilization.
+#### Verify Windows synchronization with the primary NTP server.
 
 **Input**
 ```cmd
@@ -370,15 +186,50 @@ Last Sync Error: 0 (The command completed successfully.)
 Time since Last Good Sync Time: 59.2413122s
 ```
 
-Après plusieurs cycles de synchronisation, la dispersion de Windows passe de 7,89 secondes à 17,5 millisecondes. Le service Windows Time passe également de l'état Hold à Sync.
+Windows est synchronisé avec le serveur principal. La dispersion est de 17,5 millisecondes et l'intervalle de synchronisation est de 64 secondes.
 
-La limite de 5 secondes du client Linux n'a pas été modifiée.
-
-#### Validate Linux synchronization with the secondary NTP server.
+#### Configure the secondary NTP source on the Linux client.
 
 **Input**
 ```bash
+printf '[Time]\nNTP=\nNTP=10.229.38.101 10.229.38.103\nFallbackNTP=\n' | sudo tee /etc/systemd/timesyncd.conf.d/ntp.conf
 sudo systemctl restart systemd-timesyncd
+```
+
+#### Verify the Linux client NTP sources.
+
+**Input**
+```bash
+timedatectl show-timesync -p SystemNTPServers -p ServerAddress
+```
+
+**Output**
+```text
+SystemNTPServers=10.229.38.101 10.229.38.103
+ServerAddress=10.229.38.101
+```
+
+Le client Linux utilise le serveur NTP principal `10.229.38.101` et dispose du serveur Windows `10.229.38.103` comme source secondaire.
+
+#### Simulate primary NTP server unavailability on the Linux client.
+
+**Input**
+```bash
+sudo apt install -y iptables
+```
+
+**Input**
+```bash
+sudo iptables -I OUTPUT -d 10.229.38.101 -p udp --dport 123 -j DROP
+sudo systemctl restart systemd-timesyncd
+```
+
+Une règle temporaire permet de bloquer les requêtes NTP vers le serveur principal depuis le client Linux, sans interrompre les autres machines.
+
+#### Verify synchronization with the secondary NTP server.
+
+**Input**
+```bash
 sudo journalctl -u systemd-timesyncd -f
 ```
 
@@ -387,8 +238,6 @@ sudo journalctl -u systemd-timesyncd -f
 Nov 18 13:32:17 ntp-cli-lin systemd-timesyncd[8239]: Contacted time server 10.229.38.103:123 (10.229.38.103).
 Nov 18 13:32:17 ntp-cli-lin systemd-timesyncd[8239]: Initial clock synchronization to Wed 2026-11-18 13:32:17.453339 UTC.
 ```
-
-#### Verify the secondary NTP server synchronization status.
 
 **Input**
 ```bash
@@ -408,23 +257,11 @@ Root distance: 22.666ms (max: 5s)
 Offset: +11.728ms
 Delay: 9.581ms
 Jitter: 0
- Packet count: 1
+Packet count: 1
 Frequency: +78.719ppm
 ```
 
 Le client Linux se synchronise correctement avec le serveur secondaire Windows lorsque son accès au serveur principal est bloqué. La distance NTP de 22,666 millisecondes respecte la limite de 5 secondes.
 
-#### Test results
 
-| Test | Result |
-| --- | --- |
-| Windows synchronization with the primary NTP server | Passed |
-| External backup NTP source configuration | Passed |
-| Windows NTP server availability | Passed |
-| UDP port 123 accessibility | Passed |
-| Linux synchronization with Windows | Passed |
-| NTP root distance below 5 seconds | Passed |
-| Simulated primary server unavailability for the Linux client | Passed |
-
-Le rôle de serveur NTP secondaire de Windows est validé. Le test de basculement complet de l'infrastructure sera réalisé séparément.
 
