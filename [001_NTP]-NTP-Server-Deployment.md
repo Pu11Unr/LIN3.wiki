@@ -7,11 +7,11 @@
 | IP | `10.229.38.101` |
 | Hyperviseur | Proxmox |
 | Démon NTP | `ntpsec` 1.2.3 (`ntpd`, piloté avec `ntpq`) |
-| Sources NTP | `0` à `3.debian.pool.ntp.org` (pool) |
+| Sources NTP | `ntp11/12/13.metas.ch` (server) |
 | Fuseau horaire | `Europe/Zurich` |
 | Date | 11.11.2026 (installation), 18.11.2026 (vérification) |
  
-## 1. Installation du service NTP
+#### Install the NTP service on the designated Linux server
  
 Le serveur utilise `ntpsec`, une implémentation sécurisée de `ntpd`. Si `ntpsec` est à installer, l'outil par défaut (`systemd-timesyncd`) est supprimé par `apt`.
  
@@ -41,7 +41,7 @@ Taille du téléchargement : 437 kB
  
 - `apt update` : rafraîchit la liste des paquets.
 - `apt install ntpsec -y` : installe le démon NTP (`-y` = confirmation automatique). Le paquet `python3-ntp` est installé en dépendance et `systemd-timesyncd` est supprimé pour éviter deux services de synchronisation concurrents.
-## 2. Service actif et activé au démarrage
+#### Ensure the NTP service is running and enabled at startup
  
 ```bash
 sudo systemctl enable --now ntpsec
@@ -69,7 +69,7 @@ enabled
 - `systemctl enable --now` : active le service à chaque démarrage (`enable`) et le démarre immédiatement (`--now`).
 - `systemctl status` : `Active: active (running)` confirme que le service tourne et `enabled` qu'il démarre au boot.
 - `systemctl is-active` / `is-enabled` : la sortie attendue est `active` puis `enabled`.
-## 3. Écoute sur le port UDP 123
+#### Verify that the service is listening on UDP port 123
  
 ```bash
 sudo ss -ulnp | grep ':123'
@@ -86,7 +86,105 @@ UNCONN 0      0                                   [::]:123          [::]:*    us
  
 - `ss -ulnp` : liste les sockets UDP en écoute (`-u` UDP, `-l` écoute, `-n` numérique, `-p` processus).
 - `ntpd` écoute sur le port UDP 123, en IPv4 (`10.229.38.101`, `127.0.0.1`, `0.0.0.0`) et en IPv6.
-## 4. Fuseau horaire
+# [001_NTP] NTP Sources Configuration
+
+#### Identify NTP sources appropriate for the geographical location.
+```powershell
+#Input
+grep -E '^\s*(pool|server)' /etc/ntpsec/ntp.conf
+```
+```powershell
+#Output
+pool 0.debian.pool.ntp.org iburst
+pool 1.debian.pool.ntp.org iburst
+pool 2.debian.pool.ntp.org iburst
+pool 3.debian.pool.ntp.org iburst
+```
+Pourquoi cette commande ? 
+> Dans cette sub-issue, on essaye de vérifier d'où viennent les sources de temps. Si elles viennent bien de la même région/même pays que le seveur.
+
+Que veut dire l'output de cette commande ? Et est-ce qu'elle répond à notre sub-issue ?
+> Le **==pool==** est une directive ntpsec (outil sélectionné pour l'installation du serveur NTP) qui déclare un pool NTP. Les lignes **==0-3.debian.pool.ntp.org==** sont les 4 serveurs du pool NTP officiel de la distribution Debian, les préfixes résout vers un ensemble de serveurs afin d'éviter que les quatre lignes pointent vers la même machine. Et le **==iburst==** est une option qui permet d'envoyer une rafale de 8 paquets au démarrage, ce qui permet d'accélérer la synchronisation
+
+> ==On peut voir que les sources retournées dans l'output ne sont pas choisies par pertinence géographique mais simplement par défaut.==
+#### Remove unused or default NTP sources.
+
+Modifier la source
+1. Se rendre dans le fichier de configuration NTP
+```powershell
+#Input
+sudo nano /etc/ntpsec/ntp.conf
+```
+```powershell
+#Output
+pool 0.debian.pool.ntp.org
+pool 1.debian.pool.ntp.org
+pool 2.debian.pool.ntp.org
+pool 3.debian.pool.ntp.org
+||
+\/
+server ntp11.metas.ch iburst
+server ntp12.metas.ch iburst
+server ntp13.metas.ch iburst #Sources de temps METAS (L'Institut fédéral de métrologie suisse)
+```
+2. Redémarrer le service
+```powershell
+sudo systemctl restart ntpsec
+```
+3. Vérifier la source
+```powershell
+#Input
+ntpq -p
+```
+```powershell
+#Output
+     remote                                   refid      st t when poll reach   delay   offset   jitter
+=======================================================================================================
++ntp11.metas.ch                          .PZF.            1 u   30   64    1   8.1627  -0.8158   3.4868
+*ntp12.metas.ch                          .PZF.            1 u   29   64    1   9.1382  -0.0119   5.3736
++ntp13.metas.ch                          .PZF.            1 u   28   64    1   7.9467  -0.3391  11.1793
+```
+Que nous montre cette commande ? (en se concentrant sur notre source de synchronisation avec * . Les deux autres servent de secours si la principale tombe)
+> Le **==remote==** indique le nom de la source. Le **==st==** correspond au stratum (1 donc extrêmement proche de l'horloge de référence) . Le **==when==** montre le nombre de secondes écoulées depuis la dernière réponse. Le **==delay==** c'est l'aller-retour calculé en milliseconde. L'**==offset==** montre le décalage entre la source et l'horloge, plus elle est petite mieux c'est. Le **==reach==** est un indiquant qu'une seule requête a fonctionné. Après vérification, la valeur est montée à 377
+
+```powershell
+userntp@NTP-SRV-LIN:~$ ntpq -p
+     remote                                   refid      st t when poll reach   delay   offset   jitter
+=======================================================================================================
++ntp11.metas.ch                          .PZF.            1 u   33   64  377   8.3479  -0.0875   1.0883
+*ntp12.metas.ch                          .PZF.            1 u   21   64  377   8.7172  -0.0280   0.5766
++ntp13.metas.ch                          .PZF.            1 u   37   64  377   9.1235   0.2761   1.5015
+userntp@NTP-SRV-LIN:~$
+```
+#### Verify the server's NTP stratum.
+Le stratum nous permet de voir la précision par rapport à l'horloge de référence. L'exigence est à `stratum=2`
+```powershell
+#Input
+ntpq -c rv
+```
+```powershell
+#Output
+associd=0 status=0015 leap_none, sync_unspec, 1 event, clock_sync,
+leap=00, stratum=2
+```
+Le output nous retourne bel et bien un stratum à valeur de 2
+#### Configure the selected primary NTP sources.
+1. Réutiliser la commande d'auparavant afin de vérifier que nos sources ont été correctement configurées et qu'elles correspondent aux critères
+```powershell
+#Input
+ grep -E '^\s*(pool|server)' /etc/ntpsec/ntp.conf
+```
+```powershell
+#Output
+server ntp11.metas.ch iburst
+server ntp12.metas.ch iburst
+server ntp13.metas.ch iburst
+```
+> Le **==serveur==** ici déclare qu'il s'agit bien d'une source primaire unique, ce qui montre le contraire de **==pool==**. **==Grep==** permet de voir uniquement les lignes actives
+
+
+# [001_NTP] NTP Synchronization Verification
+#### Verify that the configured time zone matches the geographical location
  
 Le serveur est situé en Suisse : le fuseau attendu est `Europe/Zurich`.
  
@@ -138,7 +236,7 @@ sudo timedatectl set-timezone Europe/Zurich
 | Horloge synchronisée | `yes` |
 | Service NTP | `active` |
  
-## 5. État de la synchronisation
+#### Check the current NTP synchronization status
  
 ```bash
 timedatectl status | grep -E "synchronized|NTP service"
@@ -244,9 +342,9 @@ processed for time:               91          4924       33.0s/p      105.0s/p
 | Accessibilité des sources | `reach 377` |
 | Seconde intercalaire | `leap_none` |
  
-## 6. Logs et statistiques NTP
+#### Verify that NTP logs are available and consistent
  
-### Activation des statistiques
+##### Activation des statistiques
  
 Le message `statistics directory /var/log/ntpsec/ does not exist` apparaît dans les logs car le dossier n'existe pas par défaut. On le crée, puis on active les lignes `statsdir`, `statistics` et `filegen` de `ntp.conf` (commentées par défaut).
  
@@ -270,7 +368,7 @@ filegen clockstats file clockstats type day enable
 - `sed -i ...` : décommente les lignes de statistiques dans `/etc/ntpsec/ntp.conf`.
 - `grep` : affiche les 5 lignes activées pour vérification.
 - `systemctl restart` : redémarre le service pour relire la configuration.
-### Journal du service
+##### Journal du service
  
 ```bash
 sudo journalctl -u ntpsec --no-pager -n 50
@@ -316,7 +414,7 @@ mer 18 nov 2026 13:12:25 CET
 - `journalctl -u ntpsec -n 50` : les 50 dernières lignes du journal : démarrage, lecture de la configuration, ports ouverts, résolution DNS des pools et sources retenues.
 - `journalctl -p warning` : uniquement les messages de niveau `warning` et plus. Ils sont connus et sans gravité : l'adresse IPv6 link-local n'est pas prête au démarrage (`bind ... Cannot assign requested address`, `ntpd` réessaie ensuite et écoute bien dessus) et le dossier de statistiques manquant (corrigé plus haut). `time stepped by -0.191521` est la correction initiale de l'horloge au démarrage.
 - `date` + `journalctl --output=short-iso` : les horodatages du journal correspondent à l'heure système (`+01:00` = CET).
-### Fichiers de statistiques
+##### Fichiers de statistiques
  
 ```bash
 ls -l /var/log/ntpsec/
@@ -347,7 +445,7 @@ total 24
 - `ls -l /var/log/ntpsec/` : fichiers créés par `ntpd`. `loopstats` = état de la correction d'horloge, `peerstats` = état de chaque source. Les fichiers `.20261118` sont les fichiers du jour (un nouveau fichier par jour). `clockstats` n'est pas créé : il ne se remplit qu'avec une horloge matérielle de référence (GPS, par exemple).
 - `loopstats` : colonnes = jour (MJD), secondes depuis minuit UTC, offset (s), fréquence (ppm), jitter, wander, constante de temps. Ici, MJD 61362 = 18/11/2026 et 44087 s = 12:14:47 UTC, soit 13:14 CET. Les statistiques sont toujours en UTC.
 - `peerstats` : colonnes = jour (MJD), secondes UTC, adresse de la source, statut, offset (s), délai (s), dispersion, jitter. Chaque ligne prouve un échange avec une source.
-## 7. Communication avec les sources NTP
+#### Confirm communication with the configured NTP sources
  
 ```bash
 grep -Ev '^\s*(#|$)' /etc/ntpsec/ntp.conf | grep -E '^(pool|server|peer)'
@@ -414,41 +512,8 @@ sudo tcpdump -ni ens18 -c 2 udp port 123
 ```
  
 Le serveur envoie sa requête depuis `10.229.38.101` vers `109.233.182.116` et obtient une réponse : la sortie UDP/123 vers Internet fonctionne.
- 
-## 8. Vérification côté client
- 
-Le client `ntp-cli-lin` (Ubuntu, voir [002_NTP]) utilise `systemd-timesyncd` configuré sur ce serveur.
- 
-```bash
-sudo mkdir -p /etc/systemd/timesyncd.conf.d
-printf "[Time]\nNTP=10.229.38.101\n" | sudo tee /etc/systemd/timesyncd.conf.d/local.conf
-sudo systemctl restart systemd-timesyncd
-timedatectl timesync-status
-```
- 
-```
-[Time]
-NTP=10.229.38.101
-```
- 
-```
-       Server: 10.229.38.101 (10.229.38.101)
-Poll interval: 1min 4s (min: 32s; max 34min 8s)
-         Leap: normal
-      Version: 4
-      Stratum: 2
-    Reference: 55C3D27D
-    Precision: 1us (-24)
-Root distance: 30.562ms (max: 5s)
-       Offset: -28us
-        Delay: 554us
-       Jitter: 0
- Packet count: 1
-    Frequency: -10.773ppm
-```
- 
-- `timedatectl timesync-status` : le client utilise bien `10.229.38.101` comme source, avec un délai de 0,5 ms et un écart de quelques microsecondes.
-## Critères d'acceptation
+
+#### Critères d'acceptation
  
 - [x] `ntpsec` installé sur le serveur Debian, actif et `enabled`
 - [x] Le service écoute sur le port UDP 123
