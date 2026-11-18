@@ -186,3 +186,89 @@ HostPoll Interval: 10 (1024s)
 ```
 
 Les deux sources NTP sont configurées et détectées comme actives.
+
+#### Verify the primary NTP source on Windows.
+
+**Input**
+```cmd
+w32tm /query /source
+w32tm /query /status
+```
+
+**Output**
+```text
+10.229.38.101,0x8
+
+Leap Indicator: 0(no warning)
+Stratum: 3 (secondary reference - syncd by (S)NTP)
+Precision: -23 (119.209ns per tick)
+Root Delay: 0.0098307s
+Root Dispersion: 7.8927535s
+ReferenceId: 0x0AE52665 (source IP: 10.229.38.101)
+Last Successful Sync Time: 18.11.2026 14:09:44
+Source: 10.229.38.101,0x8
+Poll Interval: 10 (1024s)
+```
+
+Windows utilise toujours le serveur Linux principal malgré l'ajout d'une source externe de secours.
+
+#### Simulate primary NTP server unavailability on the Linux client.
+
+**Input**
+```bash
+sudo apt install -y iptables
+```
+
+**Input**
+```bash
+sudo iptables -I OUTPUT -d 10.229.38.101 -p udp --dport 123 -j DROP
+sudo systemctl restart systemd-timesyncd
+```
+
+Cette règle temporaire permet de simuler une panne du serveur principal uniquement pour le client Linux, sans interrompre les autres machines.
+
+**Input**
+```bash
+sudo journalctl -u systemd-timesyncd -f
+```
+
+**Output (extrait)**
+```text
+Server has too large root distance. Disconnecting.
+Server has too large root distance. Disconnecting.
+```
+
+**Input**
+```bash
+timedatectl timesync-status
+```
+
+**Output**
+```text
+Server: 10.229.38.103 (10.229.38.103)
+Poll interval: 4min 16s (min: 32s; max 34min 8s)
+Packet count: 0
+```
+
+Le client Linux sélectionne le serveur Windows, mais refuse ses réponses NTP en raison d'une dispersion supérieure à la limite de 5 secondes.
+
+#### Verify Windows Time synchronization settings.
+
+**Input**
+```cmd
+w32tm /query /configuration | findstr /I "PollInterval LocalClockDispersion"
+```
+
+**Output**
+```text
+MinPollInterval: 10 (Local)
+MaxPollInterval: 15 (Local)
+LocalClockDispersion: 10 (Local)
+SpecialPollInterval: 16384 (Local)
+```
+
+#### Optimize Windows NTP polling intervals.
+
+**Input**
+```cmd
+reg add "
