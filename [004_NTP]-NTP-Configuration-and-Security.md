@@ -15,21 +15,6 @@ lo      UNKNOWN    127.0.0.1/8 ::1/128
 ens18   UP         10.229.38.101/20 fe80::be24:11ff:fec4:bc53/64
 ```
 
-#### Define the authorized NTP subnet.
-
-| Parameter | Value |
-| --- | --- |
-| Authorized subnet | 10.229.38.96/28 |
-| Subnet mask | 255.255.255.240 |
-| First usable IP | 10.229.38.97 |
-| Last usable IP | 10.229.38.110 |
-
-| Machine | IP address |
-| --- | --- |
-| NTP-SRV-LIN | 10.229.38.101 |
-| NTP-CLI-WIN | 10.229.38.103 |
-| NTP-CLI-LIN | 10.229.38.104 |
-
 #### Configure NTP access restrictions.
 
 **Input**
