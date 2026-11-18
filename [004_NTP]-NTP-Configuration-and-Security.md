@@ -207,47 +207,4 @@ Frequency: -6.152ppm
 
 Le client Linux se synchronise correctement avec le serveur principal.
 
-#### Verify access from an unauthorized client.
 
-Test effectué depuis un poste physique du CPNV.
-
-**Input**
-```cmd
-ipconfig
-```
-
-**Output (extrait)**
-```text
-Adresse IPv4 : 10.229.32.147
-Masque de sous-réseau : 255.255.240.0
-Passerelle par défaut : 10.229.32.1
-```
-
-**Input**
-```cmd
-w32tm /stripchart /computer:10.229.38.101 /dataonly /samples:5
-```
-
-**Output**
-```text
-Suivi de 10.229.38.101 [10.229.38.101:123].
-Collecte de 5 échantillons.
-L’heure actuelle est 18.11.2026 14:53:58.
-14:53:58, erreur: 0x800705B4
-14:54:01, erreur: 0x800705B4
-```
-
-Le poste non autorisé ne reçoit aucune réponse NTP.
-
-#### Test results
-
-| Test | Result |
-| --- | --- |
-| NTP subnet restrictions | Passed |
-| NTP configuration cleanup | Passed |
-| iburst disabled | Passed |
-| UDP 123 firewall configuration | Passed |
-| Firewall enabled at startup | Passed |
-| Authorized Windows client | Passed |
-| Authorized Linux client | Passed |
-| Unauthorized client receives no response | Passed |
