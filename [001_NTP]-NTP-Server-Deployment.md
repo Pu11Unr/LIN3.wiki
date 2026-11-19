@@ -76,12 +76,12 @@ sudo ss -ulnp | grep ':123'
 ```
  
 ```
-UNCONN 0      0                          10.229.38.101:123       0.0.0.0:*    users:(("ntpd",pid=914,fd=19))
-UNCONN 0      0                              127.0.0.1:123       0.0.0.0:*    users:(("ntpd",pid=914,fd=18))
-UNCONN 0      0                                0.0.0.0:123       0.0.0.0:*    users:(("ntpd",pid=914,fd=17))
-UNCONN 0      0      [fe80::be24:11ff:fec4:bc53]%ens18:123          [::]:*    users:(("ntpd",pid=914,fd=21))
-UNCONN 0      0                                  [::1]:123          [::]:*    users:(("ntpd",pid=914,fd=20))
-UNCONN 0      0                                   [::]:123          [::]:*    users:(("ntpd",pid=914,fd=16))
+UNCONN 0      0                            10.0.2.10:123       0.0.0.0:*    users:(("ntpd",pid=2206,fd=19))
+UNCONN 0      0                            127.0.0.1:123       0.0.0.0:*    users:(("ntpd",pid=2206,fd=18))
+UNCONN 0      0                              0.0.0.0:123       0.0.0.0:*    users:(("ntpd",pid=2206,fd=17))
+UNCONN 0      0      [fe80::4ff:e1ff:fe74:901d]%ens5:123          [::]:*    users:(("ntpd",pid=2206,fd=21))
+UNCONN 0      0                                [::1]:123          [::]:*    users:(("ntpd",pid=2206,fd=20))
+UNCONN 0      0                                 [::]:123          [::]:*    users:(("ntpd",pid=2206,fd=16))
 ```
  
 - `ss -ulnp` : liste les sockets UDP en écoute (`-u` UDP, `-l` écoute, `-n` numérique, `-p` processus).
