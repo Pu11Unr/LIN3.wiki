@@ -7,8 +7,8 @@
 | IP | `10.229.38.101` |
 | Hyperviseur | Proxmox |
 | Démon NTP | `ntpsec` 1.2.3 (`ntpd`, piloté avec `ntpq`) |
-| Sources NTP | `ntp11/12/13.metas.ch` (server) |
-| Fuseau horaire | `Europe/Zurich` |
+| Sources NTP | `0à3.ie.pool.ntp.org` (server) |
+| Fuseau horaire | `Irlande/Dublin` |
 | Date | 11.11.2026 (installation), 18.11.2026 (vérification) |
  
 #### Install the NTP service on the designated Linux server
@@ -123,9 +123,10 @@ pool 2.debian.pool.ntp.org
 pool 3.debian.pool.ntp.org
 ||
 \/
-server ntp11.metas.ch iburst
-server ntp12.metas.ch iburst
-server ntp13.metas.ch iburst #Sources de temps METAS (L'Institut fédéral de métrologie suisse)
+0.ie.pool.ntp.org 
+1.ie.pool.ntp.org 
+2.ie.pool.ntp.org 
+3.ie.pool.ntp.org #Sources de temps Irlande
 ```
 2. Redémarrer le service
 ```powershell
@@ -140,9 +141,10 @@ ntpq -p #le -p est pour peers. Cela permet d'afficher la liste des serveurs qui 
 #Output
      remote                                   refid      st t when poll reach   delay   offset   jitter
 =======================================================================================================
-+ntp11.metas.ch                          .PZF.            1 u   30   64    1   8.1627  -0.8158   3.4868
-*ntp12.metas.ch                          .PZF.            1 u   29   64    1   9.1382  -0.0119   5.3736
-+ntp13.metas.ch                          .PZF.            1 u   28   64    1   7.9467  -0.3391  11.1793
++193.1.236.75                            172.30.16.11     2 u   33   64  37   1.7179   1.8754   1.2860
+*73-9.fttx.dyn.39122.as                  .PPS.            1 u   33   64  37  13.1073   0.7063   0.4926
++meg.magnet.ie                           195.66.241.2     2 u   35   64  37   1.8309   1.1323   0.5466
++ns1.frozen-geek.net                     92.53.240.21     2 u   37   64  37   1.4725   0.9430   0.4569
 ```
 Que nous montre cette commande ? (en se concentrant sur notre source de synchronisation avec * . Les deux autres servent de secours si la principale tombe)
 > Le **remote** indique le nom de la source. Le **st** correspond au stratum (1 donc extrêmement proche de l'horloge de référence) . Le **when** montre le nombre de secondes écoulées depuis la dernière réponse. Le **delay** c'est l'aller-retour calculé en milliseconde. L'**offset** montre le décalage entre la source et l'horloge, plus elle est petite mieux c'est. Le **reach** est un indiquant qu'une seule requête a fonctionné. Après vérification, la valeur est montée à 377
@@ -151,9 +153,10 @@ Que nous montre cette commande ? (en se concentrant sur notre source de synchron
 userntp@NTP-SRV-LIN:~$ ntpq -p
      remote                                   refid      st t when poll reach   delay   offset   jitter
 =======================================================================================================
-+ntp11.metas.ch                          .PZF.            1 u   33   64  377   8.3479  -0.0875   1.0883
-*ntp12.metas.ch                          .PZF.            1 u   21   64  377   8.7172  -0.0280   0.5766
-+ntp13.metas.ch                          .PZF.            1 u   37   64  377   9.1235   0.2761   1.5015
++193.1.236.75                            172.30.16.11     2 u   33   64  377   1.7179   1.8754   1.2860
+*73-9.fttx.dyn.39122.as                  .PPS.            1 u   33   64  377  13.1073   0.7063   0.4926
++meg.magnet.ie                           195.66.241.2     2 u   35   64  377   1.8309   1.1323   0.5466
++ns1.frozen-geek.net                     92.53.240.21     2 u   37   64  377   1.4725   0.9430   0.4569
 userntp@NTP-SRV-LIN:~$
 ```
 #### Verify the server's NTP stratum.
@@ -176,9 +179,10 @@ Le output nous retourne bel et bien un stratum à valeur de 2
 ```
 ```powershell
 #Output
-server ntp11.metas.ch iburst
-server ntp12.metas.ch iburst
-server ntp13.metas.ch iburst
+0.ie.pool.ntp.org 
+1.ie.pool.ntp.org 
+2.ie.pool.ntp.org 
+3.ie.pool.ntp.org
 ```
 > Le **serveur** ici déclare qu'il s'agit bien d'une source primaire unique, ce qui montre le contraire de **pool**. **Grep** permet de voir uniquement les lignes actives
 
