@@ -86,6 +86,7 @@ sr0                        11:0    1  2.7G  1 rom
 - `nproc` : nombre de processeurs virtuels disponibles (**1 vCPU**).
 - `free -h` : mémoire en format lisible (**~1.6 Gi** visibles, swap 2 Gi).
 - `lsblk` : disques et partitions (**32 Go**, dont 15 Go alloués au volume LVM racine `/`). Les `loop*` sont des paquets snap montés.
+
 | Ressource | Valeur |
 |---|---|
 | CPU | 1 vCPU |
