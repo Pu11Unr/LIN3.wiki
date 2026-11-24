@@ -1,15 +1,3 @@
-# LIN3 – Commandes de démonstration NTP (issues #1, #2, #3)
-
-Uniquement des commandes de **vérification** : aucune modification de configuration. Seuls les scénarios demandés (décalage de -10 min, arrêt du serveur) agissent sur le système.
-
-**Hypothèses :** serveur NTP (Linux, ntpsec) = `10.0.2.10`, client Windows = `10.0.2.11` (secondaire des clients Linux), sous-réseau = `10.0.2.0/24`. À adapter.
-
-**Droits :** sur les machines Linux, l'utilisateur n'est pas root : préfixer par `sudo` les commandes `systemctl stop|start`, `date -s`, `tcpdump`, `iptables` (et `ntpq -c mrulist` si refusé).
-
-**Logs ntpsec :** il n'y a pas de fichier `ntp.log`. Les logs sont (1) le journal systemd (`journalctl -u ntpsec`) et (2) les fichiers de statistiques `loopstats` et `peerstats` dans `/var/log/ntpsec/`.
-
----
-
 # [001] Serveur NTP (ntpsec, Linux)
 
 ## NTP est un service
