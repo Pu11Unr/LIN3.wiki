@@ -9,8 +9,8 @@ systemctl is-enabled ntpsec
 # Sources cohérentes avec la position géographique
 
 ```bash
-grep -nE '^\s*(pool|server)' /etc/ntpsec/ntp.conf
-ntpq -pn
+grep -E '^\s*(pool|server)' /etc/ntpsec/ntp.conf
+ntpq -p
 ```
 
 - `grep -nE …` affiche les sources actives avec leur numéro de ligne (`-n`). Elles doivent toutes être en `*.ie.pool.ntp.org`, c'est-à-dire le pool d'Irlande.
@@ -19,20 +19,11 @@ ntpq -pn
 # Stratum égal à 2
 
 ```bash
-ntpq -c rv | grep -oE 'stratum=[0-9]+'
+ntpq -c rv
 ```
 
 `-o` n'affiche que la partie qui correspond au motif (pas la ligne entière), et `[0-9]+` signifie « un ou plusieurs chiffres ». Attendu : `stratum=2`.
 
-
-# Fichier NTP
-
-## **Anciennes sources supprimées**
-
-
-```bash
-grep 'metas' /etc/ntpsec/ntp.conf
-```
 ## **iburst désactivé**
 
 ```bash
@@ -55,38 +46,17 @@ test\|todo | Matche soit test, soit todo (insensibles à la casse grâce à -i).
 ## **Journaux disponibles et cohérents**
 
 ```bash
-sudo journalctl -u ntpsec --since today --no-pager -o short-iso
-sudo journalctl -u ntpsec --since today -p warning --no-pager
+tail -f /var/log/ntpsec/ntp.log
+ou
+sudo journalctl -u ntpsec.service
 ```
-
-- `-u ntpsec` limite aux messages du service, et `--since today` aux messages depuis minuit.
-- `-o short-iso` affiche des horodatages ISO avec le fuseau (`2026-11-24T10:15:32+00:00`), faciles à contrôler : l'ordre est chronologique et le fuseau est le bon.
-- `-p warning` ne garde que les avertissements et pires. S'il n'y en a pas, vous voyez `-- No entries --`, ce qui est un bon signe de cohérence.
 
 ## **Fuseau horaire**
 
 ```bash
-timedatectl list-timezones | grep Dublin
-sudo timedatectl set-timezone Europe/Dublin
 timedatectl
 date '+%Z %z'
 ```
-
-#### `timedatectl list-timezones | grep Dublin`
-
-| Élément | Rôle |
-|---------|------|
-| `timedatectl list-timezones` | Liste tous les fuseaux horaires disponibles (base IANA). |
-| `\|` | Pipe : envoie la sortie vers `grep`. |
-| `grep Dublin` | Filtre les lignes contenant `Dublin`. |
-
-#### `sudo timedatectl set-timezone Europe/Dublin`
-
-| Élément | Rôle |
-|---------|------|
-| `sudo` | Privilèges root (écriture dans `/etc/localtime` et `/etc/timezone`). |
-| `timedatectl set-timezone` | Déplace le lien symbolique `/etc/localtime` vers le fichier IANA correspondant. |
-| `Europe/Dublin` | Fuseau cible (Irlande). |
 
 #### `timedatectl`
 
@@ -96,7 +66,7 @@ date '+%Z %z'
 
 ## Preuve que le serveur dialogue avec les serveurs de temps
 ```bash
-sudo tcpdump -ni any -c 8 udp port 123
+sudo tcpdump -ni any -c 8 udp port 123 and src net 10.0.2.0/28
 ```
 
 Élément | Rôle
@@ -112,7 +82,7 @@ udp port 123 | Filtre BPF : ne retient que les trames UDP dont le port source ou
 #### **Côté serveur**, pour prouver que les requêtes arrivent bien :
 
 ```bash
-sudo tcpdump -ni any udp port 123 and src host 10.229.38.102/103
+sudo tcpdump -ni any udp port 123 and src host 10.0.2.11/12
 ntpq -c mrulist
 ```
 
@@ -127,14 +97,14 @@ Flag | Rôle
 #### **Depuis le client Linux**
 
 ```bash
-ntpdig 10.229.38.101
+ntpdig 10.0.2.10/28
 ```
 
 
 #### **Depuis le client Windows** (PowerShell ou cmd, en administrateur)
 
 ```
-w32tm /stripchart /computer:10.229.38.101 /samples:3 /dataonly
+w32tm /stripchart /computer:10.0.2.10/28 /samples:3 /dataonly
 ```
 
 `/stripchart` compare l'heure locale à celle du serveur, `/samples:3` fait 3 mesures, et `/dataonly` n'affiche que les valeurs. Une colonne d'écart apparaît pour chaque mesure.
@@ -142,10 +112,10 @@ w32tm /stripchart /computer:10.229.38.101 /samples:3 /dataonly
 Pour configurer le client Windows de façon permanente :
 
 ```
-w32tm /config /manualpeerlist:"10.229.38.101" /syncfromflags:manual /update
+w32tm /config /manualpeerlist:"10.0.2.10/28" /syncfromflags:manual /update
 w32tm /resync
 w32tm /query /source
 ```
 
-`/manualpeerlist` donne le serveur à utiliser, `/syncfromflags:manual` impose cette liste, `/update` prévient le service, et `/resync` force une synchronisation. `/query /source` doit afficher `10.229.38.101`.
+`/manualpeerlist` donne le serveur à utiliser, `/syncfromflags:manual` impose cette liste, `/update` prévient le service, et `/resync` force une synchronisation. `/query /source` doit afficher `10.0.2.10/28`.
 
