@@ -1,29 +1,18 @@
 # [006_NTP] Integration Testing – Failover
 
-## 1. Description
+## 1. Infrastructure
 
-L'objectif de ce scénario est de démontrer que notre infrastructure NTP continue à fonctionner lorsque le serveur principal devient indisponible.
+| Machine | Adresse IP | Rôle |
+| --- | --- | --- |
+| NTP-SRV-LIN | 10.0.2.10 | Serveur NTP principal |
+| NTP-CLI-WIN | 10.0.2.11 | Client et serveur NTP secondaire |
+| NTP-CLI-LIN | 10.0.2.12 | Client NTP Linux |
 
-Nous vérifions le fonctionnement normal, simulons une panne, observons le basculement vers les sources secondaires et rétablissons le serveur principal.
-
-## 2. Infrastructure
-
-| Machine | Adresse IP | Service | Rôle |
-| --- | --- | --- | --- |
-| NTP-SRV-LIN | 10.0.2.10 | NTPsec | Serveur principal |
-| NTP-CLI-WIN | 10.0.2.11 | W32Time | Client et serveur secondaire |
-| NTP-CLI-LIN | 10.0.2.12 | Chrony | Client Linux |
-
-Localisation : AWS Europe (Irlande), eu-west-1.
-
-## 3. Scenario – Failover
+## 2. Scenario – Failover
 
 ### Given
 
-- Nous sommes connectés aux trois machines.
-- Les services NTP sont actifs.
-- Les clients sont synchronisés sur notre serveur principal.
-- Les sources de secours sont configurées et accessibles.
+Les trois machines sont accessibles, les services NTP sont actifs et les deux clients sont synchronisés sur notre serveur principal.
 
 ### When
 
@@ -31,410 +20,121 @@ Nous arrêtons le service NTPsec sur le serveur principal.
 
 ### Then
 
-- Windows sélectionne une source NTP externe de secours.
-- Linux sélectionne notre serveur Windows secondaire.
-- Les clients retrouvent une synchronisation valide.
-- Les communications NTP sont confirmées par les captures réseau et les journaux.
-- Le retour au serveur principal est vérifié après sa restauration.
+Windows bascule vers une source externe de secours et le client Linux se synchronise sur Windows. Nous vérifions ensuite le retour à la normale.
 
 ---
 
-## 4. Phase 1 – Normal Operation
+## 3. Avant la panne – Normal Operation
 
-### 4.1 Primary NTP Server
-
-**Machine : NTP-SRV-LIN – 10.0.2.10**
-
-**Input**
+### 3.1 Serveur principal – 10.0.2.10
 
 ```bash
 systemctl is-active ntpsec
-systemctl is-enabled ntpsec
 ntpq -pn
 ntpq -c rv
 ```
 
-**Explanation**
+- `systemctl is-active` : vérifie que le service NTPsec est actif.
+- `ntpq -pn` : affiche les sources NTP et leurs adresses IP.
+- `ntpq -c rv` : affiche le stratum et l'état de synchronisation.
 
-- `systemctl is-active ntpsec` : vérifie que le service est actif.
-- `systemctl is-enabled ntpsec` : vérifie son démarrage automatique.
-- `ntpq -pn` : affiche les sources NTP avec leurs adresses IP, leur stratum et leur accessibilité.
-- `ntpq -c rv` : affiche les variables internes du serveur, notamment le stratum et l'état de synchronisation.
+Résultat attendu : `active`, une source sélectionnée avec `*`, `leap=00` et un stratum valide.
 
-**Output – Expected example**
-
-```text
-active
-enabled
-
-remote          refid       st t when poll reach
-=================================================
-*Source NTP 1   ...          1 u   12   64   377
-+Source NTP 2   ...          1 u   24   64   377
-+Source NTP 3   ...          2 u   35   64   377
-
-leap=00, stratum=2
-```
-
-**Result**
-
-Le serveur principal est actif et synchronisé.
-
-- `*` : source sélectionnée.
-- `+` : source candidate.
-- `reach 377` : les huit dernières interrogations ont obtenu une réponse valide.
-- `leap=00` : état normal.
-- `stratum=2` : serveur synchronisé avec une source de stratum 1 dans cet exemple.
-
-### 4.2 Windows Client and Secondary Server
-
-**Machine : NTP-CLI-WIN – 10.0.2.11**
-
-**Input – PowerShell**
+### 3.2 Windows – 10.0.2.11
 
 ```powershell
-Get-Service W32Time | Select-Object Name, Status, StartType
+Get-Service W32Time
 w32tm /query /status
 w32tm /query /peers
 ```
 
-**Explanation**
+- `Get-Service` : vérifie que Windows Time est démarré.
+- `/status` : affiche la source actuelle, le stratum et la dernière synchronisation.
+- `/peers` : affiche les sources principales et secondaires configurées.
 
-- `Get-Service W32Time` : vérifie l'état et le type de démarrage du service Windows Time.
-- `w32tm /query /status` : affiche la source sélectionnée, le stratum et la dernière synchronisation.
-- `w32tm /query /peers` : affiche les sources NTP configurées.
+Résultat attendu : `Running`, source `10.0.2.10` et stratum du serveur principal + 1.
 
-**Output – Expected example**
+### 3.3 Vérification du rôle secondaire Windows
 
-```text
-Name     Status    StartType
-----     ------    ---------
-W32Time  Running   Automatic
-
-Leap Indicator: 0(no warning)
-Stratum: 3
-Source: 10.0.2.10,0x8
-Last Successful Sync Time: ...
-
-Peer: 10.0.2.10,0x8
-Peer: ie.pool.ntp.org,0xA
-```
-
-**Result**
-
-Windows utilise notre serveur principal et dispose de sources de secours.
-
-Son stratum correspond au stratum du serveur principal + 1.
-
-Le flag `0x8` indique le mode client NTP. Le flag `0xA` indique le mode client avec utilisation comme source de secours uniquement.
-
-Les autres sources de secours configurées peuvent également apparaître.
-
-### 4.3 Secondary NTP Server Configuration
-
-**Machine : NTP-CLI-WIN – 10.0.2.11**
-
-**Input**
+**Machine : Windows – 10.0.2.11**
 
 ```powershell
-Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders\NtpServer' |
-    Select-Object Enabled
+Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders\NtpServer' | Select-Object Enabled
 ```
 
-**Explanation**
+Vérifie que le fournisseur NTP Server est activé dans le registre Windows.
 
-Vérifie directement dans le registre Windows que le fournisseur NTP Server est activé.
-
-**Output – Expected**
-
-```text
-Enabled
--------
-      1
-```
-
-**Result**
-
-Windows est configuré pour jouer le rôle de serveur NTP secondaire.
-
-**Input**
+Résultat attendu : `Enabled = 1`.
 
 ```powershell
 Get-NetUDPEndpoint -LocalPort 123
 ```
 
-**Explanation**
+Vérifie que Windows écoute sur le port UDP 123.
 
-Vérifie qu'un processus écoute sur le port UDP 123, utilisé par NTP.
-
-**Output – Expected example**
-
-```text
-LocalAddress    LocalPort
-------------    ---------
-0.0.0.0         123
-```
-
-**Input**
-
-```powershell
-Get-NetFirewallPortFilter |
-    Where-Object {
-        $_.Protocol -eq 'UDP' -and $_.LocalPort -eq '123'
-    } |
-    Get-NetFirewallRule |
-    Where-Object {
-        $_.Direction -eq 'Inbound' -and
-        $_.Enabled -eq 'True' -and
-        $_.Action -eq 'Allow'
-    } |
-    Get-NetFirewallAddressFilter
-```
-
-**Explanation**
-
-Recherche les règles actives du pare-feu autorisant les connexions entrantes sur UDP 123 et affiche les adresses distantes autorisées.
-
-**Output – Expected example**
-
-```text
-LocalAddress  : Any
-RemoteAddress : LocalSubnet
-```
-
-**Result**
-
-Windows est configuré pour recevoir des requêtes NTP provenant du réseau local.
-
-La capture réseau permettra de confirmer que les clients reçoivent effectivement des réponses.
-
-### 4.4 Linux Client
-
-**Machine : NTP-CLI-LIN – 10.0.2.12**
-
-**Input**
+### 3.4 Client Linux – 10.0.2.12
 
 ```bash
-systemctl is-active chrony
-systemctl is-enabled chrony
-cat /etc/chrony/sources.d/local-ntp.sources
 chronyc -n sources -v
 chronyc tracking
 ```
 
-**Explanation**
+- `sources -v` : affiche les sources NTP et leur état.
+- `-n` : affiche les adresses IP sans résolution DNS.
+- `tracking` : affiche la source de référence, le stratum et l'état de synchronisation.
 
-- `systemctl is-active chrony` : vérifie que Chrony fonctionne.
-- `systemctl is-enabled chrony` : vérifie son démarrage automatique.
-- `cat` : affiche les sources internes configurées.
-- `chronyc -n sources -v` : affiche les sources et leur état.
-- `chronyc tracking` : affiche l'état de synchronisation du client.
-
-**Output – Expected example**
+Résultat attendu :
 
 ```text
-active
-enabled
-
-server 10.0.2.10 iburst prefer minpoll 4 maxpoll 6
-server 10.0.2.11 iburst minpoll 4 maxpoll 6
+^* 10.0.2.10
 ```
 
-```text
-MS Name/IP address    Stratum Poll Reach LastRx
-================================================
-^* 10.0.2.10                2    6   377     12
-^+ 10.0.2.11                3    6   377     15
-```
+Le symbole `^*` indique la source sélectionnée. Le serveur secondaire `10.0.2.11` doit également apparaître.
 
-```text
-Reference ID    : 0A00020A (10.0.2.10)
-Stratum         : 3
-Leap status     : Normal
-```
-
-**Result**
-
-Le client Linux utilise notre serveur principal et possède Windows comme source secondaire.
-
-- `prefer` : privilégie le serveur principal lorsqu'il est sélectionnable.
-- `iburst` : accélère l'acquisition initiale des mesures.
-- `minpoll 4` : intervalle minimum de 16 secondes.
-- `maxpoll 6` : intervalle maximum de 64 secondes.
-- `^*` : source sélectionnée.
-- `^+` : source acceptable participant à la synchronisation.
-- `^?` : source non sélectionnable.
-
-Le symbole de la source secondaire peut varier selon les mesures de Chrony.
-
-### 4.5 Time Zone
-
-Notre infrastructure étant hébergée en Irlande, les fuseaux horaires doivent correspondre à Dublin.
-
-**Machine : NTP-SRV-LIN et NTP-CLI-LIN**
-
-**Input**
+Dans `tracking`, vérifier `Leap status: Normal` et le stratum du serveur principal + 1.
 
 ```bash
-timedatectl
+chronyc ntpdata 10.0.2.11
 ```
 
-**Output – Expected**
+Vérifie que Windows fournit déjà des réponses NTP au client Linux avant la panne.
 
-```text
-Time zone: Europe/Dublin
-System clock synchronized: yes
-```
+### 3.5 PREUVE – Communication avec le serveur principal
 
-**Machine : NTP-CLI-WIN**
-
-**Input**
-
-```powershell
-tzutil /g
-```
-
-**Output – Expected**
-
-```text
-GMT Standard Time
-```
-
-**Explanation**
-
-Ces commandes affichent le fuseau horaire configuré sur les machines.
-
-### 4.6 Proof of Client Communication
-
-**Machine : NTP-SRV-LIN – 10.0.2.10**
-
-**Input**
-
-```bash
-sudo ntpq -c mrulist
-```
-
-**Explanation**
-
-`mrulist` signifie Most Recently Used List.
-
-Cette commande affiche les clients ayant récemment communiqué avec notre serveur NTP.
-
-- `lstint` : temps écoulé depuis le dernier paquet.
-- `avgint` : intervalle moyen entre les paquets.
-- `ct` : nombre de paquets enregistrés.
-- `remote address` : adresse du client.
-
-**Output – Expected example**
-
-```text
-lstint avgint ... ct ... remote address
-    12     64 ... 15 ... 10.0.2.11
-     5     64 ... 18 ... 10.0.2.12
-```
-
-**Result**
-
-Les adresses des deux clients apparaissent dans la liste des machines ayant communiqué avec notre serveur.
-
-Cette commande dépend des paramètres de monitoring et des restrictions NTPsec. Si elle est indisponible, nous utilisons la capture réseau ci-dessous.
-
-**Input**
+**Machine : Serveur principal – 10.0.2.10**
 
 ```bash
 sudo tcpdump -ni any 'udp port 123 and (host 10.0.2.11 or host 10.0.2.12)'
 ```
 
-**Explanation**
+Capture les échanges NTP avec les deux clients.
 
-- `tcpdump` : capture les paquets réseau.
 - `-n` : désactive la résolution DNS.
-- `-i any` : écoute toutes les interfaces réseau.
-- `udp port 123` : filtre uniquement les communications NTP.
-- `host` : sélectionne les communications avec nos deux clients.
+- `-i any` : écoute toutes les interfaces.
+- `udp port 123` : filtre le trafic NTP.
+- `host` : sélectionne les deux clients.
 
-**Output – Expected example**
-
-```text
-10.0.2.11.123 > 10.0.2.10.123: NTPv4, Client
-10.0.2.10.123 > 10.0.2.11.123: NTPv4, Server
-
-10.0.2.12.45678 > 10.0.2.10.123: NTPv4, Client
-10.0.2.10.123 > 10.0.2.12.45678: NTPv4, Server
-```
-
-**Result**
-
-Les clients Windows et Linux envoient des requêtes NTP au serveur principal, qui leur transmet des réponses.
-
-Nous avons ainsi une preuve réseau de la communication entre les trois machines.
-
-Arrêter la capture avec Ctrl+C.
-
-### 4.7 Normal Operation Logs
-
-**Machine : NTP-CLI-WIN**
-
-**Input**
-
-```powershell
-Get-WinEvent -FilterHashtable @{
-    LogName = 'System'
-    ProviderName = 'Microsoft-Windows-Time-Service'
-} -MaxEvents 10 |
-    Format-List TimeCreated, Id, Message
-```
-
-**Explanation**
-
-Récupère les dix derniers événements Windows Time avec leur date, leur identifiant et leur message.
-
-**Output – Possible example**
+Résultat attendu :
 
 ```text
-Id      : 35
-Message : The time service is now synchronizing
-          the system time with the time source
-          10.0.2.10.
+10.0.2.11.123 > 10.0.2.10.123
+10.0.2.10.123 > 10.0.2.11.123
 
-Id      : 37
-Message : The time provider NtpClient is currently
-          receiving valid time data from 10.0.2.10.
+10.0.2.12.45678 > 10.0.2.10.123
+10.0.2.10.123 > 10.0.2.12.45678
 ```
 
-**Machine : NTP-CLI-LIN**
+Les requêtes et les réponses prouvent que les machines communiquent entre elles. Les ports sources peuvent varier.
 
-**Input**
-
-```bash
-sudo journalctl -u chrony -n 20 --no-pager
-```
-
-**Explanation**
-
-- `-u chrony` : sélectionne les journaux Chrony.
-- `-n 20` : affiche les vingt dernières lignes.
-- `--no-pager` : affiche directement les résultats.
-
-**Output – Possible example**
-
-```text
-chronyd: Selected source 10.0.2.10
-```
-
-**Result**
-
-Les journaux disponibles documentent la synchronisation des clients avec notre serveur principal.
+Arrêt avec `Ctrl+C`.
 
 ---
 
-## 5. Phase 2 – Failover
+## 4. Pendant la panne – Failover
 
-### 5.1 Stop the Primary NTP Server
+### 4.1 Arrêt du serveur principal
 
-**Machine : NTP-SRV-LIN – 10.0.2.10**
-
-**Input**
+**Machine : Serveur principal – 10.0.2.10**
 
 ```bash
 date
@@ -442,88 +142,57 @@ sudo systemctl stop ntpsec
 systemctl is-active ntpsec
 ```
 
-**Explanation**
-
 - `date` : relève l'heure de la panne.
-- `systemctl stop ntpsec` : arrête volontairement le serveur NTP.
-- `systemctl is-active ntpsec` : vérifie que le service est arrêté.
+- `stop ntpsec` : arrête volontairement le service NTP.
+- `is-active` : vérifie que le service est arrêté.
 
-**Output – Expected**
+Résultat attendu :
 
 ```text
 inactive
 ```
 
-**Result**
+### 4.2 Logs de la panne
 
-Le serveur principal ne distribue plus l'heure.
-
-La machine reste accessible en SSH et sa configuration reste inchangée.
-
-### 5.2 Proof of Primary Server Failure
-
-**Machine : NTP-CLI-WIN – 10.0.2.11**
-
-**Input**
-
-```powershell
-w32tm /stripchart /computer:10.0.2.10 /dataonly /samples:3
-```
-
-**Explanation**
-
-- `/stripchart` : interroge un serveur NTP et mesure le décalage horaire.
-- `/computer` : définit le serveur à interroger.
-- `/dataonly` : affiche les mesures.
-- `/samples:3` : effectue trois tentatives.
-
-**Output – Possible example**
-
-```text
-Tracking 10.0.2.10 [10.0.2.10:123].
-
-error: 0x800705B4
-error: 0x800705B4
-error: 0x800705B4
-```
-
-**Result**
-
-Le serveur principal ne répond plus aux requêtes NTP.
-
-L'erreur 0x800705B4 correspond à un délai d'attente dépassé.
-
-### 5.3 Primary Server Logs
-
-**Machine : NTP-SRV-LIN – 10.0.2.10**
-
-**Input**
+**Machine : Serveur principal – 10.0.2.10**
 
 ```bash
-sudo journalctl -u ntpsec -n 15 --no-pager
+sudo journalctl -u ntpsec -n 10 --no-pager
 ```
 
-**Explanation**
+Affiche les dix derniers événements du service NTPsec.
 
-Affiche les quinze derniers événements du service NTPsec afin de retrouver les traces de son arrêt.
+- `-u` : sélectionne le service.
+- `-n 10` : affiche les dix dernières lignes.
+- `--no-pager` : affiche directement les résultats.
 
-**Output – Expected example**
+Résultat attendu : événement confirmant l'arrêt du service.
 
 ```text
-systemd: Stopping ntpsec.service...
-systemd: ntpsec.service: Deactivated successfully.
-systemd: Stopped ntpsec.service.
+Stopped ntpsec.service.
 ```
 
-**Result**
+### 4.3 PREUVE – Le serveur principal ne répond plus
 
-Les journaux confirment l'arrêt volontaire de notre serveur NTP principal.
+**Machine : Windows – 10.0.2.11**
 
-### 5.4 Windows Automatic Failover
+```powershell
+w32tm /stripchart /computer:10.0.2.10 /samples:3 /dataonly
+```
 
-**Machine : NTP-CLI-WIN – 10.0.2.11**
+Envoie trois requêtes NTP au serveur principal pour vérifier son indisponibilité.
 
-**Input**
+Résultat possible :
+
+```text
+error: 0x800705B4
+```
+
+Cette erreur correspond à un délai d'attente dépassé.
+
+### 4.4 Basculement Windows
+
+**Machine : Windows – 10.0.2.11**
 
 ```powershell
 while ($true) {
@@ -533,243 +202,138 @@ while ($true) {
 }
 ```
 
-**Explanation**
+Affiche toutes les cinq secondes la source NTP utilisée par Windows, sans forcer la synchronisation.
 
-Cette boucle affiche toutes les cinq secondes l'heure actuelle et la source utilisée par Windows.
+Résultat attendu : passage de `10.0.2.10` à une source externe de secours configurée.
 
-Elle permet d'observer le changement de source sans forcer la resynchronisation.
-
-**Output – Expected example**
-
-```text
-16:10:00
-10.0.2.10,0x8
-
-16:10:05
-10.0.2.10,0x8
-
-...
-
-16:13:30
-ie.pool.ntp.org,0xA
-```
-
-**Result**
-
-Windows sélectionne une source NTP de secours après avoir détecté l'indisponibilité du serveur principal.
-
-La source sélectionnée peut être le pool irlandais ou une autre source de secours configurée.
-
-Arrêter la boucle avec Ctrl+C.
-
-**Input – Verification**
+Arrêt avec `Ctrl+C`.
 
 ```powershell
 w32tm /query /status
-w32tm /query /peers
 ```
 
-**Explanation**
+Vérifie que Windows est synchronisé sur sa nouvelle source.
 
-Vérifie la nouvelle source, le stratum, l'état des pairs et la dernière synchronisation réussie.
+Champs importants :
 
-**Output – Expected example**
+- `Source` : source externe de secours.
+- `Stratum` : stratum valide.
+- `Leap Indicator` : 0, aucune alerte.
+- `Last Successful Sync Time` : synchronisation réussie après la panne.
 
-```text
-Leap Indicator: 0(no warning)
-Stratum: 3
-Source: ie.pool.ntp.org,0xA
-Last Successful Sync Time: ...
-```
+### 4.5 Logs du basculement Windows
 
-**Result**
-
-Windows a sélectionné une source externe de secours.
-
-La dernière synchronisation réussie doit être postérieure à l'heure de la panne.
-
-### 5.5 Windows Failover Logs
-
-**Machine : NTP-CLI-WIN – 10.0.2.11**
-
-**Input**
+**Machine : Windows – 10.0.2.11**
 
 ```powershell
-Get-WinEvent -FilterHashtable @{
-    LogName = 'System'
-    ProviderName = 'Microsoft-Windows-Time-Service'
-} -MaxEvents 10 |
-    Format-List TimeCreated, Id, Message
+Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Time-Service'} -MaxEvents 10 | Format-List TimeCreated,Id,Message
 ```
 
-**Explanation**
+Affiche les dix derniers événements Windows Time avec leur date, leur identifiant et leur message.
 
-Affiche les derniers événements Windows Time afin de retrouver les messages liés à la perte du serveur principal et à la sélection de la nouvelle source.
+Événements possibles :
 
-**Output – Possible example**
+- ID 35 : sélection d'une source de synchronisation.
+- ID 37 : réception de données horaires valides.
 
-```text
-Id      : 37
-Message : The time provider NtpClient is currently
-          receiving valid time data from
-          ie.pool.ntp.org.
+Vérifier que les événements concernent la nouvelle source et sont postérieurs à la panne.
 
-Id      : 35
-Message : The time service is now synchronizing
-          the system time with the time source
-          ie.pool.ntp.org.
-```
+### 4.6 Basculement Linux
 
-**Result**
-
-Les journaux permettent de dater et de documenter la sélection de la source de secours.
-
-Les événements affichés doivent être postérieurs à la panne.
-
-### 5.6 Linux Automatic Failover
-
-**Machine : NTP-CLI-LIN – 10.0.2.12**
-
-**Input**
+**Machine : Client Linux – 10.0.2.12**
 
 ```bash
 watch -n 5 'chronyc -n sources -v'
 ```
 
-**Explanation**
+Actualise toutes les cinq secondes l'état des sources NTP.
 
-- `watch` : répète automatiquement une commande.
-- `-n 5` : actualise l'affichage toutes les cinq secondes.
-- `chronyc -n sources -v` : affiche les sources NTP et leur état.
-
-Cette commande permet d'observer le basculement automatique de Linux.
-
-**Output – Expected example**
+Résultat attendu après le basculement :
 
 ```text
-MS Name/IP address    Stratum Poll Reach LastRx
-================================================
-^? 10.0.2.10                2    6     0    520
-^* 10.0.2.11                3    6   377     12
+^? 10.0.2.10
+^* 10.0.2.11
 ```
 
-**Result**
+- `^?` : source non sélectionnable.
+- `^*` : source sélectionnée.
+- `Reach` : historique des réponses reçues. Celui du serveur principal diminue progressivement.
 
-- Le serveur principal devient non sélectionnable.
-- Son compteur Reach diminue progressivement.
-- Le serveur Windows devient la source sélectionnée.
-
-Arrêter watch avec Ctrl+C.
-
-### 5.7 Linux Synchronization Verification
-
-**Machine : NTP-CLI-LIN – 10.0.2.12**
-
-**Input**
+Arrêt avec `Ctrl+C`.
 
 ```bash
 chronyc tracking
-chronyc ntpdata 10.0.2.11
 ```
 
-**Explanation**
+Vérifie que Linux est synchronisé sur Windows.
 
-- `chronyc tracking` : affiche le stratum, la source de référence et l'état de synchronisation.
-- `chronyc ntpdata` : affiche les détails des échanges NTP avec le serveur Windows.
-
-**Output – Expected example**
+Résultat attendu :
 
 ```text
-Reference ID    : 0A00020B (10.0.2.11)
-Stratum         : 4
-Leap status     : Normal
+Reference ID : 0A00020B (10.0.2.11)
+Leap status  : Normal
 ```
 
-```text
-Remote address : 10.0.2.11
-Remote port    : 123
-Total TX       : 15
-Total RX       : 15
-Total valid RX : 15
-```
+Le stratum Linux doit correspondre au stratum Windows + 1.
 
-**Result**
+### 4.7 PREUVE – Communication Linux et Windows
 
-Linux utilise notre serveur Windows secondaire.
-
-- `Total TX` : nombre de paquets envoyés.
-- `Total RX` : nombre de paquets reçus.
-- `Total valid RX` : nombre de paquets reçus et considérés comme valides.
-- `Leap status: Normal` : état de synchronisation normal.
-
-Le stratum du client Linux correspond au stratum de Windows + 1.
-
-Nous vérifions que les compteurs continuent à augmenter après la panne.
-
-### 5.8 Proof of Failover Communication
-
-**Machine : NTP-CLI-LIN – 10.0.2.12**
-
-**Input**
+**Machine : Client Linux – 10.0.2.12**
 
 ```bash
 sudo tcpdump -ni any 'udp port 123 and host 10.0.2.11'
 ```
 
-**Explanation**
+Capture uniquement les échanges NTP entre Linux et Windows.
 
-Capture les échanges NTP entre le client Linux et notre serveur Windows secondaire.
-
-**Output – Expected example**
+Résultat attendu :
 
 ```text
-10.0.2.12.45678 > 10.0.2.11.123: NTPv4, Client
-10.0.2.11.123 > 10.0.2.12.45678: NTPv4, Server
+10.0.2.12.45678 > 10.0.2.11.123
+10.0.2.11.123 > 10.0.2.12.45678
 ```
 
-**Result**
+Linux envoie une requête et Windows répond malgré l'arrêt du serveur principal.
 
-Le client Linux envoie une requête NTP à Windows.
+Arrêt avec `Ctrl+C`.
 
-Windows répond et distribue l'heure malgré l'indisponibilité du serveur principal.
+```bash
+chronyc ntpdata 10.0.2.11
+```
 
-La capture réseau, les compteurs NTP et la source sélectionnée prouvent le fonctionnement du serveur secondaire.
+Affiche les détails des échanges NTP avec Windows.
 
-Arrêter la capture avec Ctrl+C.
+- `Total TX` : paquets envoyés.
+- `Total RX` : paquets reçus.
+- `Total valid RX` : réponses valides.
 
-### 5.9 Linux Failover Logs
+Les compteurs doivent continuer à augmenter pendant la panne.
 
-**Machine : NTP-CLI-LIN – 10.0.2.12**
+### 4.8 Logs du basculement Linux
 
-**Input**
+**Machine : Client Linux – 10.0.2.12**
 
 ```bash
 sudo journalctl -u chrony -n 20 --no-pager
 ```
 
-**Explanation**
+Affiche les vingt derniers événements Chrony.
 
-Affiche les vingt dernières lignes du journal Chrony afin de retrouver les événements liés au changement de source.
-
-**Output – Possible example**
+Message possible :
 
 ```text
-chronyd: Selected source 10.0.2.11
+Selected source 10.0.2.11
 ```
 
-**Result**
-
-Le journal confirme la sélection de Windows comme nouvelle source horaire lorsque cet événement est disponible.
+Ce message confirme le changement de source lorsqu'il est présent dans les journaux.
 
 ---
 
-## 6. Phase 3 – Recovery
+## 5. Retour à la normale – Recovery
 
-### 6.1 Restore the Primary NTP Server
+### 5.1 Redémarrage du serveur principal
 
-**Machine : NTP-SRV-LIN – 10.0.2.10**
-
-**Input**
+**Machine : Serveur principal – 10.0.2.10**
 
 ```bash
 sudo systemctl start ntpsec
@@ -778,196 +342,104 @@ ntpq -pn
 ntpq -c rv
 ```
 
-**Explanation**
+Redémarre le service et vérifie son état de synchronisation.
 
-- `systemctl start ntpsec` : redémarre le service NTP.
-- `systemctl is-active ntpsec` : vérifie son fonctionnement.
-- `ntpq -pn` : vérifie la sélection d'une source externe.
-- `ntpq -c rv` : vérifie le stratum et l'état de synchronisation.
+Résultat attendu : `active`, une source sélectionnée avec `*` et `leap=00`.
 
-**Output – Expected after synchronization**
+Attendre que le serveur soit synchronisé avant de poursuivre.
 
-```text
-active
-
-*Source NTP 1 ...
-
-leap=00, stratum=2
+```bash
+sudo journalctl -u ntpsec -n 10 --no-pager
 ```
 
-**Result**
+Affiche les logs confirmant le redémarrage du service.
 
-Le serveur principal est de nouveau actif et synchronisé.
+### 5.2 Retour Windows
 
-Nous attendons qu'une source valide soit sélectionnée avant de vérifier les clients.
-
-### 6.2 Windows Recovery
-
-**Machine : NTP-CLI-WIN – 10.0.2.11**
-
-**Input**
+**Machine : Windows – 10.0.2.11**
 
 ```powershell
 w32tm /query /status
 ```
 
-**Explanation**
+Vérifie le retour vers notre serveur principal.
 
-Vérifie la source sélectionnée, le stratum et la dernière synchronisation réussie après la restauration du serveur principal.
-
-**Output – Expected example**
+Résultat attendu :
 
 ```text
-Leap Indicator: 0(no warning)
-Stratum: 3
 Source: 10.0.2.10,0x8
-Last Successful Sync Time: ...
 ```
 
-**Result**
+Vérifier également que la dernière synchronisation est récente.
 
-Windows retrouve notre serveur principal comme source NTP lorsque le processus de sélection le permet.
+### 5.3 Retour Linux
 
-### 6.3 Linux Recovery
-
-**Machine : NTP-CLI-LIN – 10.0.2.12**
-
-**Input**
+**Machine : Client Linux – 10.0.2.12**
 
 ```bash
 chronyc -n sources -v
 chronyc tracking
 ```
 
-**Explanation**
+Vérifie le retour à la source principale.
 
-Vérifie que Chrony sélectionne de nouveau le serveur principal et que l'horloge reste synchronisée.
-
-**Output – Expected example**
+Résultat attendu :
 
 ```text
-MS Name/IP address    Stratum Poll Reach LastRx
-================================================
-^* 10.0.2.10                2    6   377     12
-^+ 10.0.2.11                3    6   377     15
+^* 10.0.2.10
 ```
 
-```text
-Reference ID    : 0A00020A (10.0.2.10)
-Stratum         : 3
-Leap status     : Normal
+Le champ `Leap status` doit indiquer `Normal`.
+
+```bash
+sudo journalctl -u chrony -n 10 --no-pager
 ```
 
-**Result**
+Vérifie les événements récents liés au changement de source.
 
-Le client Linux retrouve notre serveur principal comme source préférée lorsque celui-ci redevient sélectionnable.
+### 5.4 PREUVE – Communication rétablie
 
-### 6.4 Proof of Restored Communication
-
-**Machine : NTP-SRV-LIN – 10.0.2.10**
-
-**Input**
+**Machine : Serveur principal – 10.0.2.10**
 
 ```bash
 sudo tcpdump -ni any 'udp port 123 and (host 10.0.2.11 or host 10.0.2.12)'
 ```
 
-**Output – Expected example**
+Vérifie que les deux clients échangent de nouveau des requêtes et des réponses NTP avec le serveur principal.
 
-```text
-10.0.2.11.123 > 10.0.2.10.123: NTPv4, Client
-10.0.2.10.123 > 10.0.2.11.123: NTPv4, Server
-
-10.0.2.12.45678 > 10.0.2.10.123: NTPv4, Client
-10.0.2.10.123 > 10.0.2.12.45678: NTPv4, Server
-```
-
-**Explanation**
-
-Capture les nouvelles requêtes NTP et les réponses du serveur principal après son redémarrage.
-
-**Result**
-
-Les communications entre le serveur principal et les deux clients sont rétablies.
-
-### 6.5 Recovery Logs
-
-**Machine : NTP-SRV-LIN**
-
-**Input**
-
-```bash
-sudo journalctl -u ntpsec -n 20 --no-pager
-```
-
-**Machine : NTP-CLI-LIN**
-
-**Input**
-
-```bash
-sudo journalctl -u chrony -n 20 --no-pager
-```
-
-**Machine : NTP-CLI-WIN**
-
-**Input**
-
-```powershell
-Get-WinEvent -FilterHashtable @{
-    LogName = 'System'
-    ProviderName = 'Microsoft-Windows-Time-Service'
-} -MaxEvents 10 |
-    Format-List TimeCreated, Id, Message
-```
-
-**Explanation**
-
-Nous consultons les journaux des trois machines afin de documenter le redémarrage du serveur principal et le retour des clients.
-
-**Output – Possible example**
-
-```text
-NTPsec: Started ntpsec.service.
-
-Chrony: Selected source 10.0.2.10
-
-W32Time: The time service is now synchronizing
-         with the time source 10.0.2.10.
-```
-
-**Result**
-
-Les journaux disponibles permettent de documenter le retour au fonctionnement normal.
+Arrêt avec `Ctrl+C`.
 
 ---
 
-## 7. Manual Recovery – If Necessary
+## 6. Commande de secours – Uniquement si nécessaire
 
-Si Windows ne sélectionne pas automatiquement une nouvelle source pendant la durée de la démonstration, nous pouvons déclencher une nouvelle découverte.
-
-**Machine : NTP-CLI-WIN**
-
-**Input**
+**Machine : Windows – 10.0.2.11**
 
 ```powershell
 w32tm /resync /rediscover
-w32tm /query /status
 ```
 
-**Explanation**
-
 - `/resync` : demande une nouvelle synchronisation.
-- `/rediscover` : demande une nouvelle découverte des sources disponibles.
+- `/rediscover` : relance la découverte des sources NTP.
 
-Cette commande est uniquement utilisée si nécessaire.
+À utiliser uniquement si Windows ne bascule pas ou ne revient pas sur le serveur principal.
 
-Un basculement obtenu après cette intervention doit être documenté comme un basculement déclenché manuellement, et non comme un failover automatique.
+Si cette commande est nécessaire, le changement de source doit être considéré comme déclenché manuellement.
 
 ---
-Les résultats réels de la démonstration permettront de confirmer la validation du failover et du retour à la normale.
 
-## 8. References
+## 7. Résultats attendus
 
-- NTPsec : https://docs.ntpsec.org/
-- Chrony : https://chrony-project.org/documentation.html
-- Microsoft Windows Time : https://learn.microsoft.com/en-us/windows-server/networking/windows-time-service/windows-time-service-tools-and-settings
+| Phase | Serveur principal | Source Windows | Source Linux |
+| --- | --- | --- | --- |
+| Normal Operation | Actif | 10.0.2.10 | 10.0.2.10 |
+| Failover | Arrêté | Source externe | 10.0.2.11 |
+| Recovery | Actif | 10.0.2.10 | 10.0.2.10 |
+
+## 8. Conclusion
+
+Le scénario permet de vérifier la redondance de notre infrastructure NTP.
+
+Les sources sélectionnées, les journaux et les captures réseau permettent de confirmer son fonctionnement avant, pendant et après la panne.
+
+La validation finale dépend des résultats réellement obtenus pendant la démonstration.
