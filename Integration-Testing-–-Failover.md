@@ -964,45 +964,9 @@ Cette commande est uniquement utilisée si nécessaire.
 Un basculement obtenu après cette intervention doit être documenté comme un basculement déclenché manuellement, et non comme un failover automatique.
 
 ---
-
-## 8. Acceptance Tests
-
-| Test | Preuve | Validation |
-| --- | --- | --- |
-| Services NTP actifs | systemctl / Get-Service | A vérifier |
-| Serveur Windows secondaire actif | Registre / UDP 123 | A vérifier |
-| Pare-feu Windows configuré | RemoteAddress | A vérifier |
-| Sources principales et secondaires | w32tm / chronyc | A vérifier |
-| Stratum cohérent | ntpq / w32tm / chronyc | A vérifier |
-| Fuseaux horaires cohérents | timedatectl / tzutil | A vérifier |
-| Communication initiale | mrulist / tcpdump | A vérifier |
-| Arrêt du serveur principal | systemctl / stripchart | A vérifier |
-| Basculement Windows | w32tm / logs | A vérifier |
-| Basculement Linux | chronyc / logs | A vérifier |
-| Communication Linux-Windows | tcpdump / ntpdata | A vérifier |
-| Restauration du serveur principal | systemctl / ntpq | A vérifier |
-| Retour à la source principale | w32tm / chronyc | A vérifier |
-| Communication rétablie | tcpdump / logs | A vérifier |
-
-## 9. Summary
-
-| Phase | Serveur principal | Source Windows | Source Linux |
-| --- | --- | --- | --- |
-| Normal Operation | Active | 10.0.2.10 | 10.0.2.10 |
-| Failover | Inactive | Source externe de secours | 10.0.2.11 |
-| Recovery | Active | 10.0.2.10 | 10.0.2.10 |
-
-Ce tableau représente le comportement attendu de notre infrastructure.
-
-## 10. Conclusion
-
-Ce scénario permet de démontrer le fonctionnement de notre mécanisme de redondance NTP lors d'une panne du serveur principal.
-
-Les captures réseau, les journaux des services, les compteurs de paquets et les sources sélectionnées permettent de vérifier le fonctionnement de l'infrastructure avant, pendant et après la panne.
-
 Les résultats réels de la démonstration permettront de confirmer la validation du failover et du retour à la normale.
 
-## 11. References
+## 8. References
 
 - NTPsec : https://docs.ntpsec.org/
 - Chrony : https://chrony-project.org/documentation.html
