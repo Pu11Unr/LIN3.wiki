@@ -65,12 +65,44 @@ Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders\
 Vérifie que le fournisseur NTP Server est activé dans le registre Windows.
 
 Résultat attendu : `Enabled = 1`.
+1 = Serveur NTP activé
 
 ```powershell
 Get-NetUDPEndpoint -LocalPort 123
 ```
 
 Vérifie que Windows écoute sur le port UDP 123.
+
+## Vérifications complémentaires
+
+### Capture du trafic NTP sur Windows
+
+**Machine : Windows – 10.0.2.11**
+
+Exécuter PowerShell en administrateur.
+
+```powershell
+pktmon filter remove
+pktmon filter add -p 123 -t UDP
+pktmon start --capture --pkt-size 0 --comp nics -m real-time
+```
+
+Cette commande permet de visualiser en temps réel les échanges NTP sur Windows.
+
+**Résultat attendu :**
+
+- Avant la panne : échanges avec le serveur principal (10.0.2.10).
+- Pendant la panne : échanges avec le serveur NTP externe de secours.
+- Pendant le failover : requêtes et réponses entre Windows et le client Linux (10.0.2.12).
+- Après la restauration : reprise des échanges avec le serveur principal.
+
+Pour arrêter la capture, effectuer Ctrl+C puis :
+
+```powershell
+pktmon stop
+```
+
+Cette vérification permet de confirmer les échanges réseau sans modifier la configuration NTP ni forcer une synchronisation.
 
 ### 3.4 Client Linux – 10.0.2.12
 
