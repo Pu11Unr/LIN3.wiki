@@ -1,4 +1,4 @@
-# [006_NTP] Integration Testing – Failover
+# Integration Testing – Failover
 
 ## 1. Infrastructure
 
